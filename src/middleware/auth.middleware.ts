@@ -1,32 +1,44 @@
-import jwt from "jsonwebtoken";
 import type { Request, Response, NextFunction } from "express";
 import User from "../models/user.model.js";
+import type { AuthRequest, UserRole } from "../types/auth.types.js";
+import { AppError } from "../utils/appError.js";
+import { verifyAccessToken } from "../utils/token.js";
 
-export interface AuthRequest extends Request {
-  user?: any;
-}
+export type { AuthRequest } from "../types/auth.types.js";
 
-export const protect = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
-  let token;
-
-  if (
-    req.headers.authorization &&
-    req.headers.authorization.startsWith("Bearer")
-  ) {
-    try {
-      token = req.headers.authorization.split(" ")[1];
-
-      const decoded = jwt.verify(
-        token,
-        process.env.JWT_SECRET || "fallbacksecret"
-      ) as jwt.JwtPayload;
-
-      req.user = await User.findById(decoded.id).select("-password");
-      next();
-    } catch (error) {
-      res.status(401).json({ message: "Not authorized, token failed" });
-    }
-  } else {
-    res.status(401).json({ message: "Not authorized, no token" });
+export const authenticate = async (
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const [scheme, token] = req.get("authorization")?.split(" ") ?? [];
+    if (scheme !== "Bearer" || !token)
+      throw new AppError(401, "Authentication required");
+    const payload = verifyAccessToken(token);
+    if (payload.purpose !== "access" || !payload.sub)
+      throw new AppError(401, "Invalid access token");
+    const user = await User.findById(payload.sub)
+      .select("name email profilePic role emailVerified status")
+      .lean();
+    if (!user || user.status !== "active")
+      throw new AppError(401, "Authentication required");
+    (req as AuthRequest).user = user;
+    next();
+  } catch (error) {
+    next(error);
   }
 };
+
+export const authorize =
+  (...roles: UserRole[]) =>
+  (req: Request, _res: Response, next: NextFunction): void => {
+    const user = (req as AuthRequest).user;
+    if (!user || !roles.includes(user.role))
+      return next(
+        new AppError(403, "You do not have permission to perform this action"),
+      );
+    next();
+  };
+
+export const protect = authenticate;
