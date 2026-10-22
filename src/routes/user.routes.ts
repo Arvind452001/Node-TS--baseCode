@@ -1,10 +1,14 @@
 import express from "express";
 import {
+  deleteUser,
   getAllUsers,
   getMe,
+  getUserById,
   searchUsers,
   updateProfile,
   updateProfileImage,
+  updateUserRole,
+  updateUserStatus,
 } from "../controllers/user.controller.js";
 import { authenticate, authorize } from "../middleware/auth.middleware.js";
 import { uploadProfileImage, validateUploadedProfileImage } from "../middleware/upload.middleware.js";
@@ -17,7 +21,11 @@ const router = express.Router();
 router.get("/all", authenticate, authorize("admin"), asyncHandler(getAllUsers));
 router.get("/me", authenticate, asyncHandler(getMe));
 router.get("/search", authenticate, validate({ query: searchUsersSchema }), asyncHandler(searchUsers));
+router.get("/:id", authenticate, asyncHandler(getUserById));
 router.put("/profile-update", authenticate, validate({ body: updateProfileSchema }), asyncHandler(updateProfile));
 router.put("/profile-image", authenticate, uploadProfileImage, validateUploadedProfileImage, asyncHandler(updateProfileImage));
+router.put("/:id/role", authenticate, authorize("admin"), asyncHandler(updateUserRole));
+router.put("/:id/status", authenticate, authorize("admin"), asyncHandler(updateUserStatus));
+router.delete("/:id", authenticate, authorize("admin"), asyncHandler(deleteUser));
 
 export default router;

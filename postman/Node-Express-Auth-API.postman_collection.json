@@ -1,0 +1,403 @@
+{
+  "info": {
+    "_postman_id": "e36a4932-8d5d-4bce-b19c-b7e41203bfd8",
+    "name": "Node Express Auth API - Production",
+    "description": "Importable test suite for the implemented Express authentication API. Base routes are /api/auth and /api/users. Access tokens use Bearer authentication. Registration, login, and refresh set an HttpOnly refreshToken cookie scoped to /api/auth; Postman's cookie jar sends it automatically. Email verification is optional at runtime and opaque verification/reset tokens must be copied from emailed links. Public registration always creates role=user; admin accounts must be provisioned outside the public API.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test(\"Response is JSON\", function () {",
+          "  pm.response.to.have.header(\"Content-Type\");",
+          "  pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\");",
+          "});",
+          "pm.test(\"Response has a boolean success field\", function () {",
+          "  pm.expect(pm.response.json().success).to.be.a(\"boolean\");",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api", "type": "string" },
+    { "key": "accessToken", "value": "", "type": "string" },
+    { "key": "adminAccessToken", "value": "", "type": "string" },
+    { "key": "userId", "value": "", "type": "string" },
+    { "key": "testName", "value": "Postman Test User", "type": "string" },
+    { "key": "testEmail", "value": "postman.user@example.com", "type": "string" },
+    { "key": "testPassword", "value": "StrongPass123", "type": "string" },
+    { "key": "newPassword", "value": "NewStrongPass456", "type": "string" },
+    { "key": "adminEmail", "value": "admin@example.com", "type": "string" },
+    { "key": "adminPassword", "value": "replace-with-admin-password", "type": "string" },
+    { "key": "verificationToken", "value": "", "type": "string" },
+    { "key": "resetToken", "value": "", "type": "string" },
+    { "key": "refreshToken", "value": "", "type": "string" },
+    { "key": "revokedRefreshToken", "value": "", "type": "string" },
+    { "key": "expiredRefreshToken", "value": "", "type": "string" },
+    { "key": "profileImagePath", "value": "", "type": "string" },
+    { "key": "invalidFilePath", "value": "", "type": "string" },
+    { "key": "largeImagePath", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "01 - Authentication",
+      "description": "Primary flow: register, optionally verify email, login, call protected APIs, rotate the cookie-backed refresh session, and logout.",
+      "item": [
+        {
+          "name": "Register User",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"{{testName}}\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/auth/register",
+            "description": "Creates a role=user account. name: trimmed 2-100 chars; email: valid, max 254; password: 8-128 chars; optional profilePic must be a URL up to 2000 chars. Strict schema rejects unknown fields. Returns public user + access token and sets the HttpOnly refresh cookie. Status 201. If email sending is enabled but SMTP is unavailable, registration can return 503 after the user has been created."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status code is 201\", () => pm.response.to.have.status(201));",
+            "const json = pm.response.json();",
+            "pm.test(\"Registration succeeded\", () => { pm.expect(json.success).to.eql(true); pm.expect(json.message).to.eql(\"Registration successful\"); pm.expect(json.data.user.email).to.eql(pm.environment.get(\"testEmail\").toLowerCase()); pm.expect(json.data.accessToken).to.be.a(\"string\"); });",
+            "if (json.data?.accessToken) pm.environment.set(\"accessToken\", json.data.accessToken);",
+            "if (json.data?.user?._id) pm.environment.set(\"userId\", json.data.user._id);"
+          ] } }],
+          "response": [{
+            "name": "Successful registration", "status": "Created", "code": 201, "_postman_previewlanguage": "json", "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }], "cookie": [],
+            "body": "{\n  \"success\": true,\n  \"message\": \"Registration successful\",\n  \"data\": {\n    \"user\": { \"_id\": \"66b78458a1f44f08a1c0a101\", \"name\": \"Postman Test User\", \"email\": \"postman.user@example.com\", \"profilePic\": \"https://icon-library.com/images/anonymous-avatar-icon/anonymous-avatar-icon-25.jpg\", \"role\": \"user\", \"emailVerified\": false },\n    \"accessToken\": \"<jwt-access-token>\"\n  }\n}"
+          }]
+        },
+        {
+          "name": "Login User",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/auth/login",
+            "description": "Authenticates an active account. Email is normalized to lowercase; password must be 1-128 chars. Returns public user + access token and replaces the cookie jar's HttpOnly refresh cookie. Status 200. Can return 403 for disabled accounts or when verified email is required."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+            "const json = pm.response.json();",
+            "pm.test(\"Login succeeded\", () => { pm.expect(json.success).to.eql(true); pm.expect(json.message).to.eql(\"Login successful\"); pm.expect(json.data.user).to.have.property(\"role\"); pm.expect(json.data.accessToken).to.be.a(\"string\"); });",
+            "if (json.data?.accessToken) pm.environment.set(\"accessToken\", json.data.accessToken);",
+            "if (json.data?.user?._id) pm.environment.set(\"userId\", json.data.user._id);"
+          ] } }],
+          "response": [{
+            "name": "Successful login", "status": "OK", "code": 200, "_postman_previewlanguage": "json", "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }, { "key": "Set-Cookie", "value": "refreshToken=<http-only-refresh-jwt>; Path=/api/auth; HttpOnly; SameSite=Lax" }], "cookie": [],
+            "body": "{\n  \"success\": true,\n  \"message\": \"Login successful\",\n  \"data\": {\n    \"user\": { \"_id\": \"66b78458a1f44f08a1c0a101\", \"name\": \"Postman Test User\", \"email\": \"postman.user@example.com\", \"profilePic\": \"https://icon-library.com/images/anonymous-avatar-icon/anonymous-avatar-icon-25.jpg\", \"role\": \"user\", \"emailVerified\": true },\n    \"accessToken\": \"<jwt-access-token>\"\n  }\n}"
+          }]
+        },
+        {
+          "name": "Get Current User",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] },
+            "method": "GET", "header": [], "url": "{{baseUrl}}/users/me",
+            "description": "Returns the authenticated public user. Requires Authorization: Bearer access token. Status 200."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+            "const json = pm.response.json();",
+            "pm.test(\"Current user is returned\", () => { pm.expect(json.success).to.eql(true); pm.expect(json.data._id).to.eql(pm.environment.get(\"userId\")); pm.expect(json.data).not.to.have.property(\"password\"); });"
+          ] } }]
+        },
+        {
+          "name": "Refresh Access Token",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/auth/refresh-token",
+            "description": "Rotates the refresh session using Postman's HttpOnly cookie jar. The JSON body is intentionally empty; the schema also permits an optional refreshToken body fallback. A successful response replaces the cookie and returns a new access token. Status 200."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+            "const json = pm.response.json();",
+            "pm.test(\"Refresh succeeded\", () => { pm.expect(json.success).to.eql(true); pm.expect(json.message).to.eql(\"Token refreshed successfully\"); pm.expect(json.data.accessToken).to.be.a(\"string\"); });",
+            "if (json.data?.accessToken) pm.environment.set(\"accessToken\", json.data.accessToken);",
+            "if (json.data?.user?._id) pm.environment.set(\"userId\", json.data.user._id);"
+          ] } }],
+          "response": [{
+            "name": "Successful refresh", "status": "OK", "code": 200, "_postman_previewlanguage": "json", "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }, { "key": "Set-Cookie", "value": "refreshToken=<rotated-http-only-refresh-jwt>; Path=/api/auth; HttpOnly; SameSite=Lax" }], "cookie": [],
+            "body": "{\n  \"success\": true,\n  \"message\": \"Token refreshed successfully\",\n  \"data\": {\n    \"user\": { \"_id\": \"66b78458a1f44f08a1c0a101\", \"name\": \"Postman Test User\", \"email\": \"postman.user@example.com\", \"profilePic\": \"https://icon-library.com/images/anonymous-avatar-icon/anonymous-avatar-icon-25.jpg\", \"role\": \"user\", \"emailVerified\": true },\n    \"accessToken\": \"<new-jwt-access-token>\"\n  }\n}"
+          }]
+        },
+        {
+          "name": "Logout User",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/auth/logout",
+            "description": "Revokes the current refresh session and clears the refresh cookie. Logout is idempotent for missing, invalid, or expired refresh tokens. No access token is required. Status 200."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+            "const json = pm.response.json();",
+            "pm.test(\"Logout succeeded\", () => { pm.expect(json).to.deep.equal({ success: true, message: \"Logout successful\" }); });",
+            "pm.environment.unset(\"accessToken\");"
+          ] } }],
+          "response": [{ "name": "Successful logout", "status": "OK", "code": 200, "_postman_previewlanguage": "json", "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }, { "key": "Set-Cookie", "value": "refreshToken=; Path=/api/auth; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax" }], "cookie": [], "body": "{\n  \"success\": true,\n  \"message\": \"Logout successful\"\n}" }]
+        }
+      ]
+    },
+    {
+      "name": "02 - Email Verification",
+      "description": "Optional runtime feature. EMAIL_VERIFICATION_ENABLED controls sending; REQUIRE_VERIFIED_EMAIL controls whether unverified accounts can log in. Tokens are 64-character opaque values delivered in frontend links and never returned by the API.",
+      "item": [
+        {
+          "name": "Resend Verification Email",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{testEmail}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/resend-verification", "description": "Requests a new verification link. Always returns the same 200 response to avoid account disclosure. Sends only when email verification is enabled and the account exists and is unverified." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));", "pm.test(\"Generic response is returned\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(true); pm.expect(json.message).to.eql(\"If verification is required, a new email has been sent\"); });"] } }]
+        },
+        {
+          "name": "Verify Email",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{verificationToken}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/verify-email", "description": "Consumes a single-use email verification token (20-2000 chars). Copy it from the token query parameter in the emailed frontend link. Status 200; invalid, expired, or reused tokens return 400." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));", "pm.test(\"Email is verified\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(true); pm.expect(json.message).to.eql(\"Email verified successfully\"); });"] } }]
+        }
+      ]
+    },
+    {
+      "name": "03 - Password",
+      "item": [
+        {
+          "name": "Forgot Password",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{testEmail}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/forgot-password", "description": "Creates a 30-minute single-use reset token and emails a frontend link when the account exists. Returns a generic response to prevent email enumeration. Status 200." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));", "pm.test(\"Generic response is returned\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(true); pm.expect(json.message).to.eql(\"If an account exists, a password reset email has been sent\"); });"] } }]
+        },
+        {
+          "name": "Reset Password",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"password\": \"{{newPassword}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/reset-password", "description": "Consumes the opaque token from the emailed reset link and sets an 8-128 character password. Deletes all refresh sessions and clears the refresh cookie. Status 200. Set testPassword to newPassword before running Login User afterward." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));", "pm.test(\"Password was reset\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(true); pm.expect(json.message).to.eql(\"Password reset successful. Please log in again.\"); });", "pm.environment.set(\"testPassword\", pm.environment.get(\"newPassword\"));", "pm.environment.unset(\"accessToken\");"] } }]
+        },
+        {
+          "name": "Change Password",
+          "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"currentPassword\": \"{{testPassword}}\",\n  \"newPassword\": \"{{newPassword}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/change-password", "description": "Requires a Bearer access token. currentPassword is 1-128 chars; newPassword is 8-128 chars and must differ. Deletes all refresh sessions and clears the cookie. Status 200." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));", "pm.test(\"Password was changed\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(true); pm.expect(json.message).to.eql(\"Password changed successfully. Please log in again.\"); });", "pm.environment.set(\"testPassword\", pm.environment.get(\"newPassword\"));", "pm.environment.unset(\"accessToken\");"] } }]
+        }
+      ]
+    },
+    {
+      "name": "04 - Profile",
+      "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] },
+      "description": "All profile requests require a valid Bearer access token.",
+      "item": [
+        {
+          "name": "Search Users",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/users/search?keyword=Postman", "description": "Searches active users by escaped case-insensitive name/email, excluding the caller. keyword is optional, trimmed, and at most 100 chars; an empty query returns up to 25 users. Status 200." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));", "pm.test(\"Users array is returned\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(true); pm.expect(json.data).to.be.an(\"array\"); });"] } }]
+        },
+        {
+          "name": "Update Profile",
+          "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Updated User\",\n  \"profilePic\": \"https://example.com/profile/postman-user.png\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/users/profile-update", "description": "Updates name (trimmed 2-100 chars) and/or profilePic (URL, max 2000). At least one field is required and unknown fields are rejected. Status 200." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));", "pm.test(\"Profile is updated\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(true); pm.expect(json.message).to.eql(\"Profile updated successfully\"); pm.expect(json.data.name).to.eql(\"Postman Updated User\"); });"] } }]
+        },
+        {
+          "name": "Upload Profile Image",
+          "request": { "method": "PUT", "header": [], "body": { "mode": "formdata", "formdata": [{ "key": "profileImage", "type": "file", "src": "{{profileImagePath}}", "description": "Select one real JPEG, PNG, or WebP file. Maximum defaults to 2 MiB." }] }, "url": "{{baseUrl}}/users/profile-image", "description": "Uploads exactly one profileImage multipart file. Postman must generate the multipart Content-Type boundary. MIME type and file signature must be JPEG, PNG, or WebP; default maximum is 2 MiB. Status 200." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));", "pm.test(\"Profile image path is returned\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(true); pm.expect(json.data.profilePic).to.match(/^\\/uploads\\/profiles\\//); });"] } }]
+        }
+      ]
+    },
+    {
+      "name": "05 - Authorization",
+      "description": "The only implemented RBAC route is GET /api/users/all, restricted to role=admin. Public registration cannot set roles.",
+      "item": [
+        {
+          "name": "Login as Admin",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/login", "description": "Logs in a pre-provisioned admin. No API endpoint promotes users, so create the admin outside public registration. Stores adminAccessToken without replacing the normal accessToken variable." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));", "const json = pm.response.json();", "pm.test(\"Admin login succeeded\", () => { pm.expect(json.success).to.eql(true); pm.expect(json.data.user.role).to.eql(\"admin\"); });", "if (json.data?.accessToken) pm.environment.set(\"adminAccessToken\", json.data.accessToken);"] } }]
+        },
+        {
+          "name": "List All Users (Admin)",
+          "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminAccessToken}}", "type": "string" }] }, "method": "GET", "header": [], "url": "{{baseUrl}}/users/all", "description": "Admin-only. Returns active users except the authenticated admin. Requires a valid admin Bearer access token. Status 200." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));", "pm.test(\"Admin receives users\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(true); pm.expect(json.data).to.be.an(\"array\"); });"] } }]
+        }
+      ]
+    },
+    {
+      "name": "06 - Negative / Security Tests",
+      "description": "Run setup-dependent cases after creating/logging in the test user. Rate-limited auth endpoints allow 5 requests per 15 minutes (refresh allows 20) outside NODE_ENV=test, so running the entire folder may intentionally trigger 429 responses.",
+      "item": [
+        {
+          "name": "Registration Validation",
+          "item": [
+            {
+              "name": "Register - Missing Required Fields",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"missing-fields@example.com\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/register", "description": "Omits required name and password. Expects strict Zod validation error, status 400." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"Validation errors identify fields\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(false); pm.expect(json.message).to.eql(\"Invalid request data\"); pm.expect(json.errors).to.be.an(\"array\"); });"] } }],
+              "response": [{ "name": "Validation error", "status": "Bad Request", "code": 400, "_postman_previewlanguage": "json", "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }], "cookie": [], "body": "{\n  \"success\": false,\n  \"message\": \"Invalid request data\",\n  \"errors\": [\n    { \"path\": \"name\", \"message\": \"Invalid input: expected string, received undefined\" },\n    { \"path\": \"password\", \"message\": \"Invalid input: expected string, received undefined\" }\n  ]\n}" }]
+            },
+            {
+              "name": "Register - Invalid Email",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Invalid Email User\",\n  \"email\": \"not-an-email\",\n  \"password\": \"StrongPass123\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/register", "description": "Uses a syntactically invalid email. Expects 400." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"Email is rejected\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(false); pm.expect(json.errors.some(e => e.path === \"email\")).to.eql(true); });"] } }]
+            },
+            {
+              "name": "Register - Weak Password",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Weak Password User\",\n  \"email\": \"weak-password@example.com\",\n  \"password\": \"short\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/register", "description": "Uses fewer than 8 password characters. The actual schema enforces length only, not character classes. Expects 400." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"Password is rejected\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(false); pm.expect(json.errors.some(e => e.path === \"password\")).to.eql(true); });"] } }]
+            },
+            {
+              "name": "Register - Unexpected Role Field",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Role Injection User\",\n  \"email\": \"role-injection@example.com\",\n  \"password\": \"StrongPass123\",\n  \"role\": \"admin\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/register", "description": "Confirms strict validation blocks role injection. Expects 400." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"Unknown role field is rejected\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(false); pm.expect(json.message).to.eql(\"Invalid request data\"); });"] } }]
+            },
+            {
+              "name": "Register - Duplicate Email",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"{{testName}}\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/register", "description": "Run after Register User. Expects duplicate account status 409." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 409\", () => pm.response.to.have.status(409));", "pm.test(\"Duplicate is rejected\", () => { const json = pm.response.json(); pm.expect(json).to.include({ success: false, message: \"An account with this email already exists\" }); });"] } }],
+              "response": [{ "name": "Duplicate resource", "status": "Conflict", "code": 409, "_postman_previewlanguage": "json", "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }], "cookie": [], "body": "{\n  \"success\": false,\n  \"message\": \"An account with this email already exists\"\n}" }]
+            }
+          ]
+        },
+        {
+          "name": "Login Validation",
+          "item": [
+            {
+              "name": "Login - Wrong Password",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"DefinitelyWrong123\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/login", "description": "Uses a wrong password for an existing user. Expects generic 401." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));", "pm.test(\"Credentials are rejected generically\", () => { const json = pm.response.json(); pm.expect(json).to.include({ success: false, message: \"Invalid email or password\" }); });"] } }]
+            },
+            {
+              "name": "Login - Non-existing Email",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"does-not-exist@example.com\",\n  \"password\": \"StrongPass123\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/login", "description": "Uses an unknown email. Expects the same generic 401 as a wrong password." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));", "pm.test(\"Account existence is not disclosed\", () => pm.expect(pm.response.json().message).to.eql(\"Invalid email or password\"));"] } }]
+            },
+            {
+              "name": "Login - Missing Email",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"password\": \"StrongPass123\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/login", "description": "Omits email. Expects 400 validation response." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"Email is required\", () => pm.expect(pm.response.json().errors.some(e => e.path === \"email\")).to.eql(true));"] } }]
+            },
+            {
+              "name": "Login - Missing Password",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{testEmail}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/login", "description": "Omits password. Expects 400 validation response." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"Password is required\", () => pm.expect(pm.response.json().errors.some(e => e.path === \"password\")).to.eql(true));"] } }]
+            }
+          ]
+        },
+        {
+          "name": "Authentication and Authorization",
+          "item": [
+            {
+              "name": "Get Current User - Missing Token",
+              "request": { "auth": { "type": "noauth" }, "method": "GET", "header": [], "url": "{{baseUrl}}/users/me", "description": "Calls a protected route without Authorization. Expects 401." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));", "pm.test(\"Authentication is required\", () => pm.expect(pm.response.json()).to.include({ success: false, message: \"Authentication required\" }));"] } }],
+              "response": [{ "name": "Unauthorized", "status": "Unauthorized", "code": 401, "_postman_previewlanguage": "json", "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }], "cookie": [], "body": "{\n  \"success\": false,\n  \"message\": \"Authentication required\"\n}" }]
+            },
+            {
+              "name": "Get Current User - Invalid Token",
+              "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "invalid.jwt.token", "type": "string" }] }, "method": "GET", "header": [], "url": "{{baseUrl}}/users/me", "description": "Uses a JWT-shaped but invalid Bearer token. Expects 401 Invalid token." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));", "pm.test(\"Invalid JWT is rejected\", () => pm.expect(pm.response.json().message).to.eql(\"Invalid token\"));"] } }]
+            },
+            {
+              "name": "Get Current User - Malformed Authorization",
+              "request": { "auth": { "type": "noauth" }, "method": "GET", "header": [{ "key": "Authorization", "value": "Token {{accessToken}}" }], "url": "{{baseUrl}}/users/me", "description": "Uses a non-Bearer scheme. Expects 401 Authentication required." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));", "pm.test(\"Malformed header is rejected\", () => pm.expect(pm.response.json().message).to.eql(\"Authentication required\"));"] } }]
+            },
+            {
+              "name": "List All Users - User Role Forbidden",
+              "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] }, "method": "GET", "header": [], "url": "{{baseUrl}}/users/all", "description": "Uses a valid role=user access token against the admin-only endpoint. Expects 403." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 403\", () => pm.response.to.have.status(403));", "pm.test(\"Insufficient role is forbidden\", () => pm.expect(pm.response.json()).to.include({ success: false, message: \"You do not have permission to perform this action\" }));"] } }],
+              "response": [{ "name": "Forbidden", "status": "Forbidden", "code": 403, "_postman_previewlanguage": "json", "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }], "cookie": [], "body": "{\n  \"success\": false,\n  \"message\": \"You do not have permission to perform this action\"\n}" }]
+            }
+          ]
+        },
+        {
+          "name": "Refresh Session",
+          "item": [
+            {
+              "name": "Refresh - Missing Cookie and Body Token",
+              "protocolProfileBehavior": { "disableCookies": true },
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/refresh-token", "description": "Cookie handling is disabled for this request and the optional body token is omitted. Expects 401 Refresh token is required." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));", "pm.test(\"Refresh token is required\", () => pm.expect(pm.response.json().message).to.eql(\"Refresh token is required\"));"] } }]
+            },
+            {
+              "name": "Refresh - Invalid Body Token",
+              "protocolProfileBehavior": { "disableCookies": true },
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"this-is-an-invalid-refresh-token-value\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/refresh-token", "description": "Disables cookies and exercises the implemented body fallback with an invalid token of schema-valid length. Expects 401 Invalid token." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));", "pm.test(\"Invalid refresh token is rejected\", () => pm.expect(pm.response.json().message).to.eql(\"Invalid token\"));"] } }]
+            },
+            {
+              "name": "Refresh - Body Token Fallback",
+              "protocolProfileBehavior": { "disableCookies": true },
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/refresh-token", "description": "Optional compatibility path. Manually set refreshToken to a valid raw refresh JWT; the normal flow should use the HttpOnly cookie jar. Successful rotation returns 200 and a new cookie." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));", "const json = pm.response.json();", "pm.test(\"Body fallback rotates session\", () => { pm.expect(json.success).to.eql(true); pm.expect(json.data.accessToken).to.be.a(\"string\"); });", "if (json.data?.accessToken) pm.environment.set(\"accessToken\", json.data.accessToken);"] } }]
+            },
+            {
+              "name": "Refresh - Revoked Token",
+              "protocolProfileBehavior": { "disableCookies": true },
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{revokedRefreshToken}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/refresh-token", "description": "Manual security test. Set revokedRefreshToken to a previously captured token that has already been rotated or logged out. Reuse detection revokes remaining active sessions for that user. Expects 401 Invalid refresh token." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));", "pm.test(\"Revoked token is rejected\", () => pm.expect(pm.response.json().message).to.eql(\"Invalid refresh token\"));"] } }]
+            },
+            {
+              "name": "Refresh - Expired Token",
+              "protocolProfileBehavior": { "disableCookies": true },
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{expiredRefreshToken}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/refresh-token", "description": "Manual security test. Set expiredRefreshToken to a signed refresh JWT past exp. Expects 401 Token has expired." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));", "pm.test(\"Expired token is rejected\", () => pm.expect(pm.response.json().message).to.eql(\"Token has expired\"));"] } }]
+            }
+          ]
+        },
+        {
+          "name": "Password Reset and Verification",
+          "item": [
+            {
+              "name": "Reset Password - Invalid Token",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n  \"password\": \"NewStrongPass456\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/reset-password", "description": "Uses a schema-valid but unknown token. Expired and reused reset tokens produce the same response. Expects 400." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"Invalid reset token is rejected\", () => pm.expect(pm.response.json().message).to.eql(\"Password reset token is invalid or expired\"));"] } }]
+            },
+            {
+              "name": "Reset Password - Reused Token",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"password\": \"AnotherStrongPass789\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/reset-password", "description": "Run after successfully consuming resetToken in Reset Password. The token hash is removed after use. Expects 400 invalid or expired." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"Reused reset token is rejected\", () => pm.expect(pm.response.json().message).to.eql(\"Password reset token is invalid or expired\"));"] } }]
+            },
+            {
+              "name": "Verify Email - Invalid or Reused Token",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/verify-email", "description": "Unknown, expired, and reused verification tokens share this 400 response." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"Verification token is rejected\", () => pm.expect(pm.response.json().message).to.eql(\"Email verification token is invalid or expired\"));"] } }]
+            }
+          ]
+        },
+        {
+          "name": "File Upload",
+          "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] },
+          "item": [
+            {
+              "name": "Upload Profile Image - Missing File",
+              "request": { "method": "PUT", "header": [], "body": { "mode": "formdata", "formdata": [] }, "url": "{{baseUrl}}/users/profile-image", "description": "Sends multipart form data without profileImage. Expects 400 Profile image is required." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"File is required\", () => pm.expect(pm.response.json().message).to.eql(\"Profile image is required\"));"] } }]
+            },
+            {
+              "name": "Upload Profile Image - Invalid File Type",
+              "request": { "method": "PUT", "header": [], "body": { "mode": "formdata", "formdata": [{ "key": "profileImage", "type": "file", "src": "{{invalidFilePath}}", "description": "Select a text, PDF, GIF, or other non-JPEG/PNG/WebP file." }] }, "url": "{{baseUrl}}/users/profile-image", "description": "Select an unsupported local file. Multer rejects its MIME type before storage. Expects 400." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"Unsupported MIME type is rejected\", () => pm.expect(pm.response.json().message).to.eql(\"Only JPEG, PNG, and WebP profile images are supported\"));"] } }]
+            },
+            {
+              "name": "Upload Profile Image - File Too Large",
+              "request": { "method": "PUT", "header": [], "body": { "mode": "formdata", "formdata": [{ "key": "profileImage", "type": "file", "src": "{{largeImagePath}}", "description": "Select a valid JPEG, PNG, or WebP larger than MAX_PROFILE_IMAGE_BYTES (2 MiB default)." }] }, "url": "{{baseUrl}}/users/profile-image", "description": "Exceeds the configured upload byte limit. Expects 400 Profile image is too large." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));", "pm.test(\"Oversized image is rejected\", () => pm.expect(pm.response.json().message).to.eql(\"Profile image is too large\"));"] } }]
+            }
+          ]
+        },
+        {
+          "name": "Operational Errors",
+          "item": [
+            {
+              "name": "Unknown Route - Not Found",
+              "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/does-not-exist", "description": "Exercises the centralized not-found handler. Expects 404 and includes the actual method/path in the message." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status code is 404\", () => pm.response.to.have.status(404));", "pm.test(\"Not-found format is consistent\", () => { const json = pm.response.json(); pm.expect(json.success).to.eql(false); pm.expect(json.message).to.include(\"not found\"); });"] } }],
+              "response": [{ "name": "Not found", "status": "Not Found", "code": 404, "_postman_previewlanguage": "json", "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }], "cookie": [], "body": "{\n  \"success\": false,\n  \"message\": \"Route GET /api/does-not-exist not found\"\n}" }]
+            },
+            {
+              "name": "Rate Limit Example (Saved Response)",
+              "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"does-not-exist@example.com\",\n  \"password\": \"StrongPass123\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/login", "description": "Saved example for the actual rate-limit response. Sensitive auth endpoints permit 5 requests per 15 minutes per limiter key outside NODE_ENV=test. Run repeatedly to produce 429; this request's test accepts either the pre-limit 401 or 429." },
+              "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test(\"Status is pre-limit or rate-limited\", () => pm.expect(pm.response.code).to.be.oneOf([401, 429]));", "if (pm.response.code === 429) pm.test(\"Rate-limit response matches API format\", () => pm.expect(pm.response.json()).to.deep.equal({ success: false, message: \"Too many requests. Please try again later.\" }));"] } }],
+              "response": [{ "name": "Rate limit", "status": "Too Many Requests", "code": 429, "_postman_previewlanguage": "json", "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }, { "key": "Retry-After", "value": "900" }], "cookie": [], "body": "{\n  \"success\": false,\n  \"message\": \"Too many requests. Please try again later.\"\n}" }]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

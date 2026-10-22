@@ -1,4 +1,9 @@
-import mongoose, { type HydratedDocument, type Model, Schema, type Types } from "mongoose";
+import mongoose, {
+  type HydratedDocument,
+  type Model,
+  Schema,
+  type Types,
+} from "mongoose";
 import bcrypt from "bcryptjs";
 import { USER_ROLES, type UserRole } from "../types/auth.types.js";
 
@@ -7,8 +12,16 @@ export interface IUser {
   name: string;
   email: string;
   password: string;
-  profilePic: string;
+  profilePic?: string;
   role: UserRole;
+  company?: string;
+  phone?: string;
+  location?: string;
+  region?: string;
+  territory?: string;
+  timezone?: string;
+  jobRole?: string;
+  savedMachines?: Types.ObjectId[];
   status: "active" | "disabled";
   emailVerified: boolean;
   emailVerificationTokenHash?: string;
@@ -26,14 +39,29 @@ type UserModel = Model<IUser>;
 const userSchema = new Schema<IUser, UserModel>(
   {
     name: { type: String, required: true, trim: true, maxlength: 100 },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 254 },
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
+      maxlength: 254,
+    },
     password: { type: String, required: true, select: false },
     profilePic: {
       type: String,
       default:
         "https://icon-library.com/images/anonymous-avatar-icon/anonymous-avatar-icon-25.jpg",
     },
-    role: { type: String, enum: USER_ROLES, default: "user", index: true },
+    role: { type: String, enum: USER_ROLES, default: "customer", index: true },
+    company: { type: String, trim: true, default: "" },
+    phone: { type: String, trim: true, default: "" },
+    location: { type: String, trim: true, default: "" },
+    region: { type: String, trim: true, default: "" },
+    territory: { type: String, trim: true, default: "" },
+    timezone: { type: String, trim: true, default: "" },
+    jobRole: { type: String, trim: true, default: "" },
+    savedMachines: [{ type: Schema.Types.ObjectId, ref: "Machine" }],
     status: { type: String, enum: ["active", "disabled"], default: "active" },
     emailVerified: { type: Boolean, default: false },
     emailVerificationTokenHash: { type: String, select: false },
@@ -42,10 +70,12 @@ const userSchema = new Schema<IUser, UserModel>(
     passwordResetExpiresAt: { type: Date, select: false },
     passwordChangedAt: { type: Date, select: false },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
-userSchema.methods.matchPassword = async function (enteredPassword: string): Promise<boolean> {
+userSchema.methods.matchPassword = async function (
+  enteredPassword: string,
+): Promise<boolean> {
   return bcrypt.compare(enteredPassword, this.password);
 };
 
